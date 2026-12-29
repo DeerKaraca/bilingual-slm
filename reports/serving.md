@@ -26,3 +26,20 @@ Latency p95 is a nearest-rank estimate from 64 requests per row (16 per round x 
 | continuous | 1 | 9.3 | 0.82 | 110 | 4.9 | 15.5 |
 | continuous | 4 | 16.9 | 1.49 | 195 | 11.2 | 32.8 |
 | continuous | 8 | 21.5 | 2.17 | 245 | 15.5 | 45.8 |
+
+## Sustained load, measured with Giraffe
+
+The table above understates how long requests wait under static batching. It sends only 16 requests, so with 8 clients
+the first 8 start without queueing. [Giraffe](https://github.com/0dust/giraffe) 0.1.0a3, an independent load-testing
+tool, kept 8 clients busy for 150 s with the same 16 prompts and output lengths, sent through the chat endpoint. Each
+mode ran twice (order: static, continuous, continuous, static); the table pools both runs.
+
+| Mode | Requests | TTFT p50, 16-request test above (s) | TTFT p50, sustained load (s) |
+|---|---|---|---|
+| static | 84 | 7.0 | 14.7 |
+| continuous | 123 | 2.2 | 2.0 |
+
+- **Cause:** under sustained load almost every new request waits for a running static batch to finish. The first 16
+  requests of the two static Giraffe runs alone have a TTFT p50 of 8.2 and 8.6 s, close to the 7.0 s above.
+- **Noise:** the two identical static runs differed by about 25% in median latency, and the laptop was swapping memory
+  heavily during the last two runs (one per mode). Small differences are not meaningful; the TTFT gap is much larger.
