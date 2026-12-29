@@ -81,6 +81,9 @@ Ryzen 5 3500U, 3 threads. Setup and full tables: [reports/serving.md](reports/se
 - **KV cache:** 4.8x faster at 16 output tokens and 9.1x at 128.
 - **Continuous batching:** 2.2x the throughput of sequential serving and the first token 15x sooner. The cost
   is a heavier p95 tail, because long requests keep sharing steps with new ones.
+- **Sustained load:** with 8 clients kept busy for 150 s (measured with [Giraffe](https://github.com/0dust/giraffe)),
+  static batching's median time to first token is 14.7 s, about twice the 7.0 s of the 16-request test above, while
+  continuous batching stays at about 2 s ([details](reports/serving.md#sustained-load-measured-with-giraffe)).
 - **Found by benchmarking:** gathering KV-cache rows with an index list took 43% of a decode step; reading the
   cache as one slice halved the CPU time of a batch-8 step.
 - **Noise:** likely laptop CPU throttling caused up to ~25% variation within a long benchmark, so small differences
