@@ -174,3 +174,55 @@ def test_bad_requests(client):
     assert client.post("/v1/completions", json={"prompt": "hi " * 100}).status_code == 400  # longer than context
     assert client.post("/v1/completions", json={"prompt": "hi", "temperature": 5}).status_code == 422
     assert client.get("/v1/models").json()["data"][0]["id"] == "tiny"
+
+
+def stream_chunks(client, path, body):
+    with client.stream("POST", path, json={**body, "stream": True}) as r:
+        assert r.status_code == 200
+        lines = [line.removeprefix("data: ") for line in r.iter_lines() if line]
+    assert lines[-1] == "[DONE]"
+    return [json.loads(line) for line in lines[:-1]]
+
+
+@pytest.mark.parametrize("client", [CHATML], indirect=True)
+@pytest.mark.parametrize("path, prompt", [
+    ("/v1/completions", {"prompt": "hello"}),
+    ("/v1/chat/completions", {"messages": [{"role": "user", "content": "hi"}]}),
+])
+def test_streaming_usage(client, path, prompt):
+    body = {**prompt, "max_tokens": 8, "temperature": 0, "ignore_eos": True}
+    expected = client.post(path, json=body).json()["usage"]
+    *chunks, last = stream_chunks(client, path, {**body, "stream_options": {"include_usage": True}})
+    assert last["choices"] == [] and last["usage"] == expected and expected["completion_tokens"] == 8
+    assert all(c["usage"] is None and c["choices"] for c in chunks)
+    # Without the option, the stream has no usage field and no extra chunk.
+    for options in ({}, {"stream_options": {"include_usage": False}}):
+        assert all("usage" not in c and c["choices"] for c in stream_chunks(client, path, {**body, **options}))
+
+
+@pytest.mark.parametrize("client", [CHATML], indirect=True)
+@pytest.mark.parametrize("extra, param", [
+    ({"logprobs": True}, "logprobs"),
+    ({"logprobs": 0}, "logprobs"),  # still requests the sampled token's logprob
+    ({"n": 2}, "n"),
+    ({"max_completion_tokens": 5}, "max_completion_tokens"),
+    ({"temprature": 0}, "temprature"),  # a typo must not silently change the sampling
+    ({"stream": True, "stream_options": {"include_obfuscation": True}}, "stream_options.include_obfuscation"),
+    ({"messages": [{"role": "user", "content": "hi", "name": "Ada"}]}, "messages[0].name"),
+])
+def test_unsupported_parameters_are_rejected(client, extra, param):
+    r = client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "hi"}], **extra})
+    error = r.json()["error"]
+    assert r.status_code == 400 and param in error.pop("message")
+    assert error == {"type": "invalid_request_error", "param": param, "code": "unsupported_parameter"}
+
+
+def test_default_values_of_unsupported_parameters_are_accepted(client):
+    body = {"prompt": "hello", "max_tokens": 2, "n": 1, "logprobs": None, "presence_penalty": 0.0, "echo": False,
+            "logit_bias": {}, "user": "ada"}
+    assert client.post("/v1/completions", json=body).status_code == 200
+
+
+def test_stream_options_need_streaming(client):
+    r = client.post("/v1/completions", json={"prompt": "hello", "stream_options": {"include_usage": True}})
+    assert r.status_code == 400 and r.json()["error"]["param"] == "stream_options"
